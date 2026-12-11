@@ -272,12 +272,26 @@ pub(super) fn panel(
             window.prevent_default();
             cx.stop_propagation();
         })
+        // The outline is a child below, painted before the submenus laid after it.
+        .border_color(gpui::transparent_black())
         .min_w(theme.menu_width())
         .p_1()
         .flex()
         .flex_col()
         .children(head)
         .children(rows)
+        .child(
+            div()
+                .debug_selector(move || format!("menu-outline-{depth}"))
+                .absolute()
+                .top_neg_px()
+                .left_neg_px()
+                .right_neg_px()
+                .bottom_neg_px()
+                .rounded(theme.radius(Radius::Lg))
+                .border_1()
+                .border_color(colors.border),
+        )
         .child(measure(state.clone(), move |open, bounds| {
             let level = &mut open.levels[depth];
             let changed = level.panel != bounds;
