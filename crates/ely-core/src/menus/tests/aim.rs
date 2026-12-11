@@ -281,3 +281,12 @@ fn aiming_across_icon_buttons_holds_the_submenu(cx: &mut TestAppContext) {
     wait(aim::HOLD, cx);
     assert!(!shown("Row above", cx), "resting on the button marks it");
 }
+
+#[gpui::test]
+fn the_menu_outline_draws_under_its_submenu(cx: &mut TestAppContext) {
+    let cx = region(320.0, 10.0, cx);
+    rest_on_insert(cx);
+    // gpui paints a box's own border after its children, over the submenu; a child drawn before the submenu does not.
+    let parent = bounds("menu-panel-0", cx).expect("the menu");
+    assert_eq!(bounds("menu-outline-0", cx), Some(parent));
+}
