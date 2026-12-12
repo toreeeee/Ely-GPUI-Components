@@ -267,12 +267,8 @@ impl RenderOnce for Dialog {
             })
             .into_any_element()
         } else {
-            // Padding grows the box the scrim centers.
-            div()
+            motion::PopIn::new((self.id.clone(), "in"))
                 .child(card)
-                .with_animation((self.id.clone(), "in"), arrive, |card, t| {
-                    card.opacity(t).pt(motion::NUDGE * (1.0 - t))
-                })
                 .into_any_element()
         };
         let layer = div()

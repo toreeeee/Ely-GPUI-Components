@@ -586,3 +586,42 @@ fn a_shared_title_flies_from_its_old_place(cx: &mut TestAppContext) {
     }
     assert_eq!(x(cx, "title-near"), 0.0, "it lands in its own place");
 }
+
+/// A card that pops in, as a dialog does.
+struct Pop;
+
+impl Render for Pop {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().child(
+            super::PopIn::new("pop").child(
+                div()
+                    .debug_selector(|| "card".into())
+                    .w(gpui::rems(10.0))
+                    .h(gpui::rems(5.0)),
+            ),
+        )
+    }
+}
+
+#[gpui::test]
+fn a_pop_in_grows_and_rises_into_place(cx: &mut TestAppContext) {
+    cx.update(Theme::init);
+    let (_, cx) = cx.add_window_view(|_, _| Pop);
+    cx.run_until_parked();
+    let rem = cx.update(|window, _| window.rem_size());
+    let first = cx.debug_bounds("card").expect("the card");
+    assert!(
+        first.size.width < rem * 10.0 * 0.95,
+        "starts smaller: {first:?}"
+    );
+    assert!(first.origin.y > px(0.0), "starts lower: {first:?}");
+    for _ in 0..40 {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    let last = cx.debug_bounds("card").expect("the card");
+    assert_eq!(last.size.width, rem * 10.0, "settles at its size");
+    assert_eq!(last.origin.y, px(0.0), "settles in place");
+}

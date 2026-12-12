@@ -522,7 +522,7 @@ impl Render for Rising {
 }
 
 #[gpui::test]
-fn an_opening_dialog_rises_in_the_box_its_scrim_centers(cx: &mut TestAppContext) {
+fn an_opening_dialog_grows_and_rises_into_the_scrims_center(cx: &mut TestAppContext) {
     cx.update(Theme::init);
     let (_, cx) = cx.add_window_view(|_, _| Rising);
     cx.run_until_parked();
@@ -532,7 +532,11 @@ fn an_opening_dialog_rises_in_the_box_its_scrim_centers(cx: &mut TestAppContext)
     settle(cx);
     let lift = first - top(cx);
     assert!(
-        lift > px(0.0) && lift < crate::motion::NUDGE * 0.75,
-        "the box grows with the rise, so the card starts half a nudge low: {lift:?}"
+        lift > crate::motion::NUDGE * 2.0,
+        "the card rises about three nudges as it grows: {lift:?}"
     );
+    let settled = top(cx);
+    cx.executor().advance_clock(Duration::from_millis(250));
+    settle(cx);
+    assert!((top(cx) - settled).abs() < px(0.5), "it has settled");
 }
