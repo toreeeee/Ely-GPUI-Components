@@ -160,7 +160,9 @@ fn the_owner_reads_what_is_shown(cx: &mut TestAppContext) {
             ("Denied".into(), Some(Severity::Danger))
         ]
     );
+    assert!(toaster.read_with(cx, |toaster, _| toaster.is_shown(first)));
     toaster.update(cx, |toaster, cx| toaster.dismiss(first, cx));
+    assert!(!toaster.read_with(cx, |toaster, _| toaster.is_shown(first)));
     assert_eq!(
         shown(cx),
         [("Denied".into(), Some(Severity::Danger))],

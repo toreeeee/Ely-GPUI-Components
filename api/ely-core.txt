@@ -3042,6 +3042,7 @@ pub fn ely_core::feedback::ToastViewport::new(impl core::convert::Into<gpui::win
 pub fn ely_core::feedback::ToastViewport::render(self, &mut gpui::window::Window, &mut gpui::app::App) -> impl gpui::element::IntoElement
 pub fn ely_core::feedback::Toaster::default() -> Self
 pub fn ely_core::feedback::Toaster::dismiss(&mut self, u64, &mut gpui::app::context::Context<'_, Self>)
+pub fn ely_core::feedback::Toaster::is_shown(&self, u64) -> bool
 pub fn ely_core::feedback::Toaster::push(&mut self, ely_core::feedback::Toast, &mut gpui::app::context::Context<'_, Self>) -> u64
 pub fn ely_core::feedback::Toaster::shown(&self) -> alloc::vec::Vec<(gpui_shared_string::SharedString, core::option::Option<ely_core::primitives::Severity>)>
 pub fn ely_core::forms::AvatarUpload::into_any_element(self) -> gpui::element::AnyElement
