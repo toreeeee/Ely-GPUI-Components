@@ -136,6 +136,11 @@ impl Toaster {
             .collect()
     }
 
+    /// Whether toast `id` is on show and not leaving, so an owner can act once it is gone.
+    pub fn is_shown(&self, id: u64) -> bool {
+        self.staying().any(|live| live.id == id)
+    }
+
     /// Sends a toast away: it fades and folds, then leaves the stack.
     pub fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(live) = self
