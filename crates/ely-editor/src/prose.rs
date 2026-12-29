@@ -25,7 +25,7 @@ impl fmt::Debug for LineHighlighter {
 }
 
 impl CodeEditor {
-    /// Colors each line with the owner's highlighter, not code's.
+    /// Colors each line with the owner's highlighter, not code's; it runs for the lines drawn or changed, and a line off screen whose weight or slant it changes is measured once it shows.
     pub fn highlighter(
         mut self,
         highlight: impl Fn(&str, &App) -> Vec<(Range<usize>, Highlight)> + 'static,
@@ -42,6 +42,8 @@ impl CodeEditor {
         self.folded.clear();
         (self.marked, self.composing) = (None, None);
         anchors::clear(&mut self.marks);
+        self.extent = None;
+        self.reveal_x = true;
         cx.emit(EditorEvent::Changed);
         self.restart_blink(cx);
     }
@@ -52,7 +54,7 @@ impl CodeEditor {
             .history
             .trim(self.history_bytes, |step| step.text.len());
         if dropped > 0 {
-            log::info!("code editor: {dropped} far undo steps dropped");
+            crate::info!("code editor: {} far undo steps dropped", dropped);
         }
     }
 

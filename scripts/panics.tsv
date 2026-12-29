@@ -276,14 +276,14 @@ crates/ely-documents/src/viewer.rs	expect_used	scroll .bounds_for_item(hit.page)
 crates/ely-editor/src/line.rs	expect_used	all.last_mut().expect("an editor keeps a cursor")	linux,macos,windows	an editor keeps a cursor
 crates/ely-editor/src/line.rs	expect_used	all.last_mut().expect("an editor keeps a cursor")	linux,macos,windows	an editor keeps a cursor
 crates/ely-editor/src/measure.rs	expect_used	starts .chain([(self.text.len(), self.layout.width)]) .min_by(|a, b| off(a.1).total_cmp(&off(b.1))) .map(|(at, _)| at.min(self.text.len())) .expect("the line end is always a stop")	linux,macos,windows	the line end is always a stop
-crates/ely-editor/src/row.rs	expect_used	self .marks .ghost .as_ref() .expect("a ghost row has its ghost")	linux,macos,windows	a ghost row has its ghost
+crates/ely-editor/src/measure.rs	expect_used	self .marks .ghost .as_ref() .expect("a ghost row has its ghost")	linux,macos,windows	a ghost row has its ghost
 crates/ely-editor/src/settings.rs	expect_used	serde_json::Number::from_f64(*value) .map(serde_json::Value::Number) .expect("a setting's number is finite")	linux,macos,windows	a setting's number is finite
 crates/ely-editor/src/settings.rs	expect_used	serde_json::to_string_pretty(&serde_json::Value::Object(map)).expect("settings serialize")	linux,macos,windows	a JSON object of plain values serializes
 crates/ely-editor/src/state.rs	expect_used	self.selections.last().expect("an editor keeps a cursor")	linux,macos,windows	an editor keeps a cursor
 crates/ely-editor/src/symbols.rs	expect_used	lines .iter() .find(|(key, _)| key == picked) .map(|(_, line)| *line) .expect("a picked symbol is in the outline")	linux,macos,windows	a picked symbol is in the outline
 crates/ely-editor/src/symbols.rs	expect_used	value.parse().expect("a symbol row carries its line")	linux,macos,windows	a symbol row carries its line
 crates/ely-editor/src/welcome.rs	expect_used	value.parse().expect("a project row carries its place")	linux,macos,windows	a project row carries its place
-crates/ely-files/src/archive.rs	expect_used	entries .iter() .find(|entry| entry.path == *key) .expect("a leaf is a listed file")	linux,macos,windows	a leaf is a listed file
+crates/ely-files/src/archive.rs	expect_used	entries .iter() .position(|entry| entry.path == *key) .expect("a leaf is a listed file")	linux,macos,windows	a leaf is a listed file
 crates/ely-files/src/archive.rs	expect_used	entries .iter() .find(|entry| entry.path.as_ref() == path) .expect("a listed entry")	linux,macos,windows	a listed entry
 crates/ely-files/src/columns.rs	expect_used	opened[depth] .iter() .find(|entry| entry.name() == name) .expect("a listed entry")	linux,macos,windows	a listed entry
 crates/ely-files/src/columns.rs	expect_used	picked[depth] .iter() .find(|entry| entry.name() == name) .expect("a listed entry")	linux,macos,windows	a listed entry

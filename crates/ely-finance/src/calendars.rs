@@ -87,10 +87,7 @@ impl EconomicCalendar {
 
 impl RenderOnce for EconomicCalendar {
     fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self
-            .zone
-            .clone()
-            .unwrap_or_else(|| system_zone("EconomicCalendar"));
+        let zone = self.zone.clone().unwrap_or_else(system_zone);
         let theme = cx.theme();
         let colors = theme.colors.clone();
         self.releases.sort_by_key(|release| release.time);
@@ -391,7 +388,7 @@ impl NewsFeed {
 
 impl RenderOnce for NewsFeed {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self.zone.clone().unwrap_or_else(|| system_zone("NewsFeed"));
+        let zone = self.zone.clone().unwrap_or_else(system_zone);
         let theme = cx.theme();
         let colors = theme.colors.clone();
         let mut order: Vec<usize> = (0..self.stories.len()).collect();
@@ -421,7 +418,7 @@ impl RenderOnce for NewsFeed {
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .when_some(open, |row, open| {
                         row.on_click(move |_, window, cx| {
-                            log::info!("news feed: opened story {ix}");
+                            crate::info!("news feed: opened story {}", ix);
                             open(ix, window, cx)
                         })
                     })

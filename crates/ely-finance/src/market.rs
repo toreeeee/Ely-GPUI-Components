@@ -178,8 +178,8 @@ impl CandlestickChart {
     ) -> Self {
         let (name, candles) = (name.into(), candles.into());
         if candles.len() != self.candles.len() {
-            log::error!(
-                "market chart: {name} has {} candles for {} periods; not compared",
+            crate::error!(
+                "market chart: a compared symbol has {} candles for {} periods; not compared",
                 candles.len(),
                 self.candles.len()
             );
@@ -217,10 +217,7 @@ impl Styled for CandlestickChart {
 
 impl RenderOnce for CandlestickChart {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self
-            .zone
-            .clone()
-            .unwrap_or_else(|| system_zone("CandlestickChart"));
+        let zone = self.zone.clone().unwrap_or_else(system_zone);
         let sync = self.sync.clone();
         let stage: Entity<Stage> =
             window.use_keyed_state((self.id.clone(), "stage"), cx, |_, cx| Stage {
@@ -271,7 +268,7 @@ impl RenderOnce for CandlestickChart {
             None => Visible::latest(total, f64::from(main.w / pixels(sizes.candle)).max(1.0)),
         };
         if own != total {
-            log::debug!("market chart: {own} candles to {total}");
+            crate::debug!("market chart: {} candles to {}", own, total);
             let shrunk = total < own;
             let kept = held.0.filter(|_| fresh > 0 || shrunk).map(|_| visible);
             stage.update(cx, |stage, _| stage.seen = total);
@@ -310,8 +307,9 @@ impl RenderOnce for CandlestickChart {
                 .iter()
                 .all(|close| close.is_finite() && close.abs() <= LIMIT)
             {
-                log::error!(
-                    "market chart: the comparison scaled by {ratio} leaves what a chart draws"
+                crate::error!(
+                    "market chart: the comparison scaled by {} leaves what a chart draws",
+                    ratio
                 );
                 return None;
             }

@@ -127,9 +127,7 @@ impl RenderOnce for MailThreadView {
         let opened = window.use_keyed_state((self.id.clone(), "opened"), cx, |_, _| {
             Vec::<SharedString>::new()
         });
-        let zone = self
-            .zone
-            .unwrap_or_else(|| format::system_zone("mail thread"));
+        let zone = self.zone.unwrap_or_else(format::system_zone);
         let now = ely_core::typography::format::now();
         let newest = self.messages.len() - 1;
         let mut open_now = opened.read(cx).clone();
@@ -186,7 +184,7 @@ impl RenderOnce for MailThreadView {
                         .text_size(theme.text_size(TextSize::Sm))
                         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                         .on_click(move |_, _, cx| {
-                            log::info!("mail thread {id}: open {key}");
+                            crate::info!("mail thread {}: open message {}", id, ix);
                             opening.update(cx, |opened, cx| {
                                 opened.push(key.clone());
                                 cx.notify();

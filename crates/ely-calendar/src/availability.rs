@@ -141,9 +141,7 @@ impl AvailabilityPicker {
 
 impl RenderOnce for AvailabilityPicker {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self
-            .zone
-            .unwrap_or_else(|| format::system_zone("availability picker"));
+        let zone = self.zone.unwrap_or_else(format::system_zone);
         let now = self.now.unwrap_or_else(ely_core::typography::format::now);
         let open: Vec<(Date, Vec<i64>)> = self
             .days
@@ -195,7 +193,7 @@ impl RenderOnce for AvailabilityPicker {
                 .expect("a day is chosen")
                 .parse()
                 .expect("a day's value is its date");
-            log::info!("availability picker: {day}");
+            crate::info!("availability picker: {}", day);
             chosen.update(cx, |chosen, cx| {
                 chosen.value.1 = Some(day);
                 cx.notify();
@@ -230,7 +228,7 @@ impl RenderOnce for AvailabilityPicker {
                     .parse()
                     .expect("a slot's value is its minute");
                 let start = moment(shown, minute, &zone);
-                log::info!("availability picker: picked {start}");
+                crate::info!("availability picker: picked {}", start);
                 if let Some(on_pick) = &on_pick {
                     on_pick(start, window, cx);
                 }

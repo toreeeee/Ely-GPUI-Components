@@ -19,6 +19,12 @@ pub(crate) struct CellAt {
     pub column: usize,
 }
 
+impl crate::primitives::Logged for CellAt {
+    fn show(&self, f: &mut std::fmt::Formatter<'_>, display: bool) -> std::fmt::Result {
+        (self.table, self.row, self.column).show(f, display)
+    }
+}
+
 /// The cell open for typing and its field, drawn once.
 pub(crate) struct OpenCell {
     pub at: CellAt,

@@ -25,7 +25,7 @@ fn leave(id: &ElementId, owner: &'static str, run: Run) -> Button {
         .variant(ButtonVariant::Danger)
         .size(ControlSize::Sm)
         .on_click(move |_, window, cx| {
-            log::info!("{owner}: leave");
+            crate::info!("{}: leave", owner);
             run(window, cx)
         })
 }
@@ -104,7 +104,7 @@ impl RenderOnce for CallControls {
         let colors = &theme.colors;
         let id = self.id.clone();
         let toggle = |key, icons, tip, set: Option<(bool, OnFlag)>| {
-            set.map(|set| device_toggle("call controls", &id, key, icons, tip, set))
+            set.map(|set| device_toggle(&id, key, icons, tip, set))
         };
         let toggles = [
             toggle(
@@ -219,7 +219,6 @@ impl RenderOnce for VoiceCallBar {
             .bg(colors.success);
         let mic = self.mic.map(|set| {
             device_toggle(
-                "voice call",
                 &id,
                 "mic",
                 (IconName::Mic, IconName::MicOff),
@@ -346,7 +345,7 @@ impl RenderOnce for HuddleIndicator {
                     .focus_ring(cx)
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_click(move |_, window, cx| {
-                        log::info!("huddle {id}: join");
+                        crate::info!("huddle {}: join", id);
                         join(window, cx)
                     })
             })

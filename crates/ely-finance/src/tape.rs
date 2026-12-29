@@ -84,10 +84,7 @@ impl TimeAndSales {
 
 impl RenderOnce for TimeAndSales {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self
-            .zone
-            .clone()
-            .unwrap_or_else(|| system_zone("TimeAndSales"));
+        let zone = self.zone.clone().unwrap_or_else(system_zone);
         let (rise, fall) = moves(self.red_up, cx);
         let theme = cx.theme();
         let colors = theme.colors.clone();
@@ -263,7 +260,7 @@ impl RenderOnce for DomLadder {
                         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                         .when_some(trade, |cell, trade| {
                             cell.on_click(move |_, window, cx| {
-                                log::info!("dom ladder: {side:?} at {at}");
+                                crate::info!("dom ladder: {:?} at {}", side, at);
                                 trade(side, at, window, cx)
                             })
                         })

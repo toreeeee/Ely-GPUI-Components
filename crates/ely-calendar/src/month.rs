@@ -311,9 +311,7 @@ impl RenderOnce for CalendarMonthView {
         if self.today.is_none() {
             fresh((self.id.clone(), "clock"), window, cx);
         }
-        let zone = self
-            .zone
-            .unwrap_or_else(|| format::system_zone("calendar month view"));
+        let zone = self.zone.unwrap_or_else(format::system_zone);
         let today = self.today.unwrap_or_else(|| {
             ely_core::typography::format::now()
                 .to_zoned(zone.clone())
@@ -343,7 +341,7 @@ impl RenderOnce for CalendarMonthView {
                 if month.read(cx).value == first {
                     return;
                 }
-                log::info!("calendar month view {id:?}: {}", first.strftime("%B %Y"));
+                crate::info!("calendar month view {}: shows the month of {}", id, first);
                 month.update(cx, |month, cx| {
                     month.value = first;
                     cx.notify();
@@ -366,7 +364,7 @@ impl RenderOnce for CalendarMonthView {
         let open: OnDay = {
             let (id, on_day) = (self.id.clone(), self.on_day.clone());
             Rc::new(move |day, window, cx| {
-                log::info!("calendar month view {id:?}: open {day}");
+                crate::info!("calendar month view {:?}: open {}", id, day);
                 if let Some(on_day) = &on_day {
                     on_day(day, window, cx);
                 }

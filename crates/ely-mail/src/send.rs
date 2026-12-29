@@ -85,9 +85,7 @@ impl ScheduleSend {
 
 impl RenderOnce for ScheduleSend {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self
-            .zone
-            .unwrap_or_else(|| format::system_zone("schedule send"));
+        let zone = self.zone.unwrap_or_else(format::system_zone);
         let picking = picking(&self.id, window, cx);
         let menu = self
             .on_schedule
@@ -99,7 +97,7 @@ impl RenderOnce for ScheduleSend {
                     .fold(Menu::new(), |menu, (name, at)| {
                         let schedule = schedule.clone();
                         menu.item(MenuItem::new(name).on_click(move |window, cx| {
-                            log::info!("schedule send: at {at}");
+                            crate::info!("schedule send: at {}", at);
                             schedule(at, window, cx)
                         }))
                     });
@@ -113,7 +111,7 @@ impl RenderOnce for ScheduleSend {
             Some(menu) => SplitButton::new((self.id.clone(), "send"), label, menu)
                 .variant(ButtonVariant::Primary)
                 .on_click(move |_, window, cx| {
-                    log::info!("schedule send: send");
+                    crate::info!("schedule send: send");
                     if let Some(send) = &send {
                         send(window, cx);
                     }
@@ -123,7 +121,7 @@ impl RenderOnce for ScheduleSend {
                 .variant(ButtonVariant::Primary)
                 .disabled(self.disabled)
                 .on_click(move |_, window, cx| {
-                    log::info!("schedule send: send");
+                    crate::info!("schedule send: send");
                     if let Some(send) = &send {
                         send(window, cx);
                     }

@@ -98,7 +98,7 @@ impl RecentFiles {
 
 impl RenderOnce for RecentFiles {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self.zone.unwrap_or_else(|| system_zone("recent files"));
+        let zone = self.zone.unwrap_or_else(system_zone);
         let today = ely_core::typography::format::now()
             .to_zoned(zone.clone())
             .date();
@@ -147,7 +147,7 @@ impl RenderOnce for RecentFiles {
                         .iter()
                         .find(|file| file.place() == *key)
                         .expect("a listed file");
-                    log::info!("recent files {id:?}: open {}", file.name);
+                    crate::info!("recent files {}: a file opens", id);
                     if let Some(on_open) = &on_open {
                         on_open(file, window, cx);
                     }

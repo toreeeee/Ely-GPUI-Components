@@ -114,9 +114,7 @@ impl RenderOnce for AgendaView {
         if self.today.is_none() {
             fresh((self.id.clone(), "clock"), window, cx);
         }
-        let zone = self
-            .zone
-            .unwrap_or_else(|| format::system_zone("agenda view"));
+        let zone = self.zone.unwrap_or_else(format::system_zone);
         let today = self.today.unwrap_or_else(|| {
             ely_core::typography::format::now()
                 .to_zoned(zone.clone())
@@ -177,7 +175,7 @@ impl RenderOnce for AgendaView {
             let (id, on_event) = (self.id.clone(), self.on_event);
             Rc::new(move |key, window, cx| {
                 let event = owners.get(key).expect("a row names its event");
-                log::info!("agenda view {id:?}: open {event}");
+                crate::info!("agenda view {}: an event opens", id);
                 if let Some(on_event) = &on_event {
                     on_event(event, window, cx);
                 }

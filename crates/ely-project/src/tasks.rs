@@ -22,9 +22,9 @@ use crate::{
 type OnTaskToggle = Rc<dyn Fn(&SharedString, bool, &mut Window, &mut App)>;
 
 /// Today by the clock, in the system's zone.
-pub(super) fn clock_today(user: &str) -> Date {
+pub(super) fn clock_today() -> Date {
     ely_core::typography::format::now()
-        .to_zoned(format::system_zone(user))
+        .to_zoned(format::system_zone())
         .date()
 }
 
@@ -72,7 +72,7 @@ impl TaskItem {
         let task = self.task;
         let lead: AnyElement = match self.on_toggle {
             Some(on_toggle) => {
-                let (key, named) = (task.key.clone(), task.key.clone());
+                let (row, named) = (self.id.clone(), task.key.clone());
                 div()
                     .debug_selector(move || format!("task-box {named}"))
                     .flex_none()
@@ -88,7 +88,11 @@ impl TaskItem {
                         Checkbox::new((self.id.clone(), "done"), task.status == Status::Done)
                             .name(task.title.clone())
                             .on_change(move |done, window, cx| {
-                                log::info!("task {key}: {}", if done { "done" } else { "open" });
+                                crate::info!(
+                                    "task {}: {}",
+                                    row,
+                                    if done { "done" } else { "open" }
+                                );
                                 on_toggle(done, window, cx)
                             }),
                     )
@@ -154,7 +158,7 @@ impl RenderOnce for TaskItem {
             Some(day) => day,
             None => {
                 fresh((self.id.clone(), "clock"), window, cx);
-                clock_today("task item")
+                clock_today()
             }
         };
         self.item(today, cx)
@@ -237,7 +241,7 @@ impl RenderOnce for TaskList {
             Some(day) => day,
             None => {
                 fresh((self.id.clone(), "clock"), window, cx);
-                clock_today("task list")
+                clock_today()
             }
         };
         let list = self.tasks.into_iter().fold(
@@ -259,7 +263,7 @@ impl RenderOnce for TaskList {
         div()
             .debug_selector(|| "task-list".into())
             .child(list.on_activate(move |key, window, cx| {
-                log::info!("task list {id:?}: open {key}");
+                crate::info!("task list {}: a task opens", id);
                 if let Some(on_open) = &on_open {
                     on_open(key, window, cx);
                 }

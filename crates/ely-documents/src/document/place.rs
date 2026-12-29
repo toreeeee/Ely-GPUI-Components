@@ -187,6 +187,48 @@ impl MarkdownDocument {
         cx.notify();
     }
 
+    /// How far down the measured text the view stands, and the farthest it goes.
+    ///
+    /// Visual and Preview measure blocks as they near the view, so both numbers move as the
+    /// view does, and neither is a place in the whole text. Split tells zeros.
+    pub fn scrolled(&self, cx: &App) -> (Pixels, Pixels) {
+        let (offset, most) = match self.mode {
+            MarkdownMode::Split => return (Pixels::ZERO, Pixels::ZERO),
+            MarkdownMode::Source => {
+                let handle = self.editor.read(cx).scroll_handle();
+                (handle.offset().y, handle.max_offset().y)
+            }
+            MarkdownMode::Visual | MarkdownMode::Preview => (
+                self.list.scroll_px_offset_for_scrollbar().y,
+                self.list.max_offset_for_scrollbar().y,
+            ),
+        };
+        (-offset, most)
+    }
+
+    /// Scrolls the view `by` pixels down, or up below zero; the caret stays.
+    ///
+    /// One call goes no farther than the text measured so far, which reaches past the view
+    /// while there is more. Split does not scroll.
+    pub fn scroll_by(&mut self, by: Pixels, cx: &mut Context<Self>) {
+        let (at, most) = self.scrolled(cx);
+        // Measured anew, the end may lie above the view.
+        let by = match by > Pixels::ZERO {
+            true => by.min((most - at).max(Pixels::ZERO)),
+            false => by.max(-at),
+        };
+        match self.mode {
+            MarkdownMode::Split => return,
+            MarkdownMode::Source => {
+                let handle = self.editor.read(cx).scroll_handle();
+                let now = handle.offset();
+                handle.set_offset(gpui::point(now.x, now.y - by));
+            }
+            MarkdownMode::Visual | MarkdownMode::Preview => self.list.scroll_by(by),
+        }
+        cx.notify();
+    }
+
     /// A wheel beside the text column scrolls it too.
     pub(super) fn wheel_aside(
         &mut self,
@@ -241,12 +283,12 @@ impl MarkdownDocument {
     pub(super) fn reveal_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let headings = &self.parsed.headings;
         let Some(index) = headings.iter().position(|heading| heading.at == at) else {
-            return log::warn!("markdown document: a heading read away");
+            return crate::warn!("markdown document: a heading read away");
         };
         self.commit(cx);
         let anchors = self.editor.read(cx).anchors();
         let Some(found) = *anchors.get(index).expect("an anchor per heading read") else {
-            return log::warn!("markdown document: the pressed heading changed as one wrote");
+            return crate::warn!("markdown document: the pressed heading changed as one wrote");
         };
         if !self.read_now(cx) {
             self.reparse(true, cx);
@@ -269,7 +311,7 @@ impl MarkdownDocument {
             return;
         };
         if self.editor.read(cx).text() != expected {
-            return log::info!("markdown document: a waiting heading press lapsed with its text");
+            return crate::info!("markdown document: a waiting heading press lapsed with its text");
         }
         self.reveal_heading(found, window, cx);
     }
@@ -282,7 +324,7 @@ impl MarkdownDocument {
             .iter()
             .any(|heading| heading.at == found)
         {
-            return log::warn!("markdown document: the pressed heading reads as no heading now");
+            return crate::warn!("markdown document: the pressed heading reads as no heading now");
         }
         let line = self.editor.read(cx).buffer().line_of(found);
         self.reveal(line, window, cx);

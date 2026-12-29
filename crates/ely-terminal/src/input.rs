@@ -4,7 +4,7 @@ use alacritty_terminal::{
     grid::Scroll,
     index::{Column, Line, Point as Cell, Side},
     selection::{Selection, SelectionType},
-    term::TermMode,
+    term::{Term, TermMode},
 };
 use gpui::{
     App, Bounds, ClipboardItem, Context, EntityInputHandler, InteractiveElement, KeyBinding,
@@ -15,8 +15,8 @@ use gpui::{
 
 use super::{
     keys,
-    links::{Target, links},
-    mouse,
+    links::Target,
+    mouse, search,
     view::{Terminal, TerminalEvent},
 };
 
@@ -103,9 +103,11 @@ impl Terminal {
     pub(crate) fn input(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
         {
             let mut term = self.term.lock();
-            term.scroll_display(Scroll::Bottom);
+            let bottom = |term: &mut Term<_>| term.scroll_display(Scroll::Bottom);
+            search::scroll_view(&mut self.search, &mut term, bottom);
             term.selection = None;
         }
+        self.hovered = None;
         self.write(bytes);
         cx.notify();
     }
@@ -146,7 +148,7 @@ impl Terminal {
 
     fn copy(&mut self, cx: &mut Context<Self>) {
         if let Some(text) = self.term.lock().selection_to_string() {
-            log::info!("terminal: copied {} characters", text.chars().count());
+            crate::info!("terminal: copied {} characters", text.chars().count());
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
@@ -184,15 +186,16 @@ impl Terminal {
         row: usize,
         column: usize,
     ) -> Option<(usize, Range<usize>, Target)> {
-        let shown = self.shown.rows.get(row)?;
-        let (text, columns) = shown.plain();
-        let column_of = |byte: usize| columns[text[..byte].chars().count()];
-        links(&text).into_iter().find_map(|(bytes, target)| {
-            let (start, end) = (column_of(bytes.start), column_of(bytes.end));
-            (start..end)
-                .contains(&column)
-                .then_some((row, start..end, target))
-        })
+        if let Some(link) = self
+            .shown
+            .explicit_links
+            .iter()
+            .find(|link| link.row == row && link.columns.contains(&column))
+        {
+            return Some((row, link.columns.clone(), link.target.clone()));
+        }
+        let (columns, target) = self.shown.automatic_link_at(row, column)?;
+        Some((row, columns, target))
     }
 
     /// The cell a mouse report names: its column and its row in the grid.
@@ -216,7 +219,13 @@ impl Terminal {
         if event.modifiers.platform
             && let Some((_, _, target)) = self.link_at(row, cell.column.0)
         {
-            log::info!("terminal: open {target:?}");
+            crate::info!(
+                "terminal: open {}",
+                match &target {
+                    Target::Url(_) => "an address",
+                    Target::Path { .. } => "a file",
+                }
+            );
             match &target {
                 Target::Url(url) => cx.open_url(url),
                 Target::Path { .. } => cx.emit(TerminalEvent::Open(target)),

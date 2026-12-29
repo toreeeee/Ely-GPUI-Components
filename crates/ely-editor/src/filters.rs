@@ -39,10 +39,10 @@ pub fn passes(path: &str, include: &str, exclude: &str) -> bool {
                 }
                 pattern.push('$');
                 regex::Regex::new(&pattern)
-                    .inspect_err(|error| {
-                        log::error!(
-                            "search filter: a glob of {} bytes matches nothing: {error}",
-                            pattern.len()
+                    .inspect_err(|_| {
+                        crate::error!(
+                            "search filter: a glob of {} bytes matches nothing",
+                            glob.len()
                         )
                     })
                     .ok()

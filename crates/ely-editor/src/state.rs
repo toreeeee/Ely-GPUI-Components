@@ -1,20 +1,22 @@
 use std::{collections::BTreeSet, ops::Range, time::Duration};
 
 use gpui::{
-    App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, Pixels, SharedString,
-    Subscription, Task, UniformListScrollHandle, Window,
+    App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, FontWeight, Pixels,
+    SharedString, Subscription, Task, UniformListScrollHandle, Window,
 };
 
 use super::{
     anchors,
     buffer::Buffer,
+    column::GutterColumn,
     cursor::{Selection, merged},
     decor::{CodeLens, Diagnostic, DiffHunk, GhostText, GitMark, InlayHint},
+    measure::Extent,
     view::Frame,
 };
 use crate::{
     forms::{History, InputEvent, TextInput},
-    theme::ActiveTheme,
+    theme::{ActiveTheme, Theme},
 };
 
 /// How the gutter numbers lines.
@@ -62,6 +64,8 @@ pub(crate) struct Options {
     pub language: SharedString,
     pub numbers: LineNumbers,
     pub cursor: CursorShape,
+    /// Whether the caret draws; shown by default.
+    pub show_caret: bool,
     pub whitespace: bool,
     pub guides: bool,
     pub rulers: Vec<usize>,
@@ -71,10 +75,22 @@ pub(crate) struct Options {
     pub read_only: bool,
     /// Whether a read-only editor shows the read-only banner above the code.
     pub read_only_notice: bool,
+    /// Whether gutter rows draw on the theme's sunken strip.
+    pub gutter_strip: bool,
+    /// Whether the gutter drops empty optional slots instead of keeping their columns.
+    pub adaptive_gutter: bool,
     pub tab: usize,
     pub highlighter: Option<super::prose::LineHighlighter>,
     /// Text size against the theme's.
     pub scale: f32,
+    /// The code family; otherwise the theme's monospace family.
+    pub font_family: Option<SharedString>,
+    /// The code size in pixels; otherwise the theme's small text size times `scale`.
+    pub font_size: Option<f32>,
+    /// The base code weight; otherwise normal.
+    pub font_weight: Option<FontWeight>,
+    /// Row height as a multiple of the text size; otherwise the theme's leading.
+    pub line_height: Option<f32>,
     /// Lines but the caret's fade.
     pub focus_line: bool,
     /// The caret's line stays mid-view.
@@ -156,10 +172,15 @@ pub struct CodeEditor {
     pub(crate) folded: BTreeSet<usize>,
     pub(crate) options: Options,
     pub(crate) marks: Marks,
+    /// The custom column drawn beside the rows.
+    pub(crate) column: Option<Box<dyn GutterColumn>>,
     pub(crate) marked: Option<Range<usize>>,
     /// The text before an input method's composition began, while it runs.
     pub(crate) composing: Option<Snapshot>,
     pub(crate) metrics: Metrics,
+    pub(crate) extent: Option<Extent>,
+    /// A keyboard move or edit reveals the caret after the next layout.
+    pub(crate) reveal_x: bool,
     /// The caret row, view and line heights last centered.
     pub(crate) centered: Option<(usize, Pixels, Pixels)>,
     /// Typewriter room rows at each end.
@@ -186,9 +207,9 @@ impl Focusable for CodeEditor {
 }
 
 /// Whether a mark the owner sent fits the text; one that does not is logged and dropped.
-fn kept(fits: bool, what: &str) -> bool {
+fn kept(fits: bool, what: &'static str) -> bool {
     if !fits {
-        log::error!("code editor: {what} lies off the text; dropped");
+        crate::error!("code editor: {} lies off the text; dropped", what);
     }
     fits
 }
@@ -200,6 +221,9 @@ impl CodeEditor {
         let chat_field =
             cx.new(|cx| TextInput::new(window, cx).placeholder("Ask to change this code"));
         let subscriptions = vec![
+            cx.observe_global::<Theme>(|_, cx| {
+                cx.notify();
+            }),
             cx.on_focus(&focus, window, |editor, _, cx| {
                 editor.focused = true;
                 editor.restart_blink(cx);
@@ -218,7 +242,7 @@ impl CodeEditor {
                 if prompt.is_empty() {
                     return;
                 }
-                log::info!("code editor: asked {prompt:?}");
+                crate::info!("code editor: asked, {} bytes", prompt.len());
                 field.update(cx, |field, cx| field.set_text("", cx));
                 cx.emit(EditorEvent::Asked(prompt.into()));
             }),
@@ -235,6 +259,7 @@ impl CodeEditor {
                 language: "Plain text".into(),
                 numbers: LineNumbers::Absolute,
                 cursor: CursorShape::Line,
+                show_caret: true,
                 whitespace: false,
                 guides: true,
                 rulers: Vec::new(),
@@ -243,17 +268,26 @@ impl CodeEditor {
                 sticky: false,
                 read_only: false,
                 read_only_notice: true,
+                gutter_strip: false,
+                adaptive_gutter: false,
                 tab: 4,
                 highlighter: None,
                 scale: 1.0,
+                font_family: None,
+                font_size: None,
+                font_weight: None,
+                line_height: None,
                 focus_line: false,
                 typewriter: false,
                 wrap: false,
             },
             marks: Marks::default(),
+            column: None,
             marked: None,
             composing: None,
             metrics: Metrics::default(),
+            extent: None,
+            reveal_x: false,
             centered: None,
             pad: 0,
             dragging: false,
@@ -280,9 +314,21 @@ impl CodeEditor {
         self
     }
 
+    /// Adds a column drawn beside the rows, before the built-in gutter.
+    pub fn gutter_column(mut self, column: impl GutterColumn) -> Self {
+        self.column = Some(Box::new(column));
+        self
+    }
+
     /// How the cursor draws, a line unless set.
     pub fn cursor_shape(mut self, shape: CursorShape) -> Self {
         self.options.cursor = shape;
+        self
+    }
+
+    /// Whether the caret draws; shown by default.
+    pub fn show_caret(mut self, show: bool) -> Self {
+        self.options.show_caret = show;
         self
     }
 
@@ -295,6 +341,18 @@ impl CodeEditor {
     /// Hides the lines that mark each indent.
     pub fn hide_indent_guides(mut self) -> Self {
         self.options.guides = false;
+        self
+    }
+
+    /// Whether gutter rows draw on the theme's sunken strip; off by default.
+    pub fn gutter_strip(mut self, show: bool) -> Self {
+        self.options.gutter_strip = show;
+        self
+    }
+
+    /// Whether the gutter drops empty optional slots instead of keeping their columns; off by default.
+    pub fn adaptive_gutter(mut self, adaptive: bool) -> Self {
+        self.options.adaptive_gutter = adaptive;
         self
     }
 
@@ -334,11 +392,55 @@ impl CodeEditor {
         self
     }
 
-    /// Spaces a Tab inserts and an indent guide spans.
+    /// Column width of a tab stop (`1..=256`; panics at 0, logs an error and keeps the previous size above 256): controls literal tab expansion, spaces inserted by Tab, and indent-guide spacing.
     pub fn tab_size(mut self, size: usize) -> Self {
         assert!(size > 0, "a tab spans at least one column");
+        if size > 256 {
+            crate::error!(
+                "code editor: a tab of {} columns is wider than 256; it stays {}",
+                size,
+                self.options.tab
+            );
+            return self;
+        }
         self.options.tab = size;
         self
+    }
+
+    /// The code family; otherwise the theme's monospace family.
+    pub fn font_family(mut self, family: impl Into<SharedString>) -> Self {
+        self.options.font_family = Some(family.into());
+        self
+    }
+
+    /// The code size in pixels; otherwise the theme's small text size times `scale`.
+    pub fn font_size(mut self, size: f32) -> Self {
+        self.options.font_size = positive(size, "font size");
+        self
+    }
+
+    /// The base code weight, retaining syntax highlights.
+    pub fn font_weight(mut self, weight: FontWeight) -> Self {
+        self.options.font_weight = Some(weight);
+        self
+    }
+
+    /// Row height as a multiple of the text size; otherwise the theme's leading.
+    pub fn line_height(mut self, multiplier: f32) -> Self {
+        self.options.line_height = positive(multiplier, "line height");
+        self
+    }
+
+    /// The code family and weight the editor draws with.
+    pub(crate) fn code_font(&self, cx: &App) -> gpui::Font {
+        let family = self
+            .options
+            .font_family
+            .clone()
+            .unwrap_or_else(|| cx.theme().mono_family.clone());
+        let mut code = gpui::font(family);
+        code.weight = self.options.font_weight.unwrap_or(FontWeight::NORMAL);
+        code
     }
 
     /// The whole text.
@@ -385,6 +487,8 @@ impl CodeEditor {
         self.folded.clear();
         (self.marked, self.composing) = (None, None);
         anchors::clear(&mut self.marks);
+        self.extent = None;
+        self.reveal_x = true;
         self.commit(before, false, cx);
     }
 
@@ -400,9 +504,19 @@ impl CodeEditor {
         cx.notify();
     }
 
+    /// Replaces the column drawn beside the rows, or removes it.
+    pub fn set_gutter_column(
+        &mut self,
+        column: Option<Box<dyn GutterColumn>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.column = column;
+        cx.notify();
+    }
+
     /// Whether it takes no typing.
     pub fn set_read_only(&mut self, read_only: bool, cx: &mut Context<Self>) {
-        log::info!("code editor: read only {read_only}");
+        crate::info!("code editor: read only {}", read_only);
         self.options.read_only = read_only;
         cx.notify();
     }
@@ -453,8 +567,12 @@ impl CodeEditor {
     pub fn set_inlay_hints(&mut self, mut hints: Vec<InlayHint>, cx: &mut Context<Self>) {
         let text = self.buffer.text();
         hints.retain(|hint| kept(text.is_char_boundary(hint.offset), "an inlay hint"));
+        hints.sort_by_key(|hint| hint.offset);
+        if self.marks.hints == hints {
+            return;
+        }
         self.marks.hints = hints;
-        self.marks.hints.sort_by_key(|hint| hint.offset);
+        self.extent = None;
         cx.notify();
     }
 
@@ -467,14 +585,22 @@ impl CodeEditor {
     /// Suggested text at an offset, in grey until Tab takes it.
     pub fn set_ghost_text(&mut self, ghost: Option<GhostText>, cx: &mut Context<Self>) {
         let text = self.buffer.text();
-        self.marks.ghost =
-            ghost.filter(|ghost| kept(text.is_char_boundary(ghost.offset), "ghost text"));
+        let ghost = ghost.filter(|ghost| kept(text.is_char_boundary(ghost.offset), "ghost text"));
+        if self.marks.ghost == ghost {
+            return;
+        }
+        self.marks.ghost = ghost;
+        self.extent = None;
         cx.notify();
     }
 
     /// Changes against the saved text.
     pub fn set_diff(&mut self, hunks: Vec<DiffHunk>, cx: &mut Context<Self>) {
+        if self.marks.hunks == hunks {
+            return;
+        }
         self.marks.hunks = hunks;
+        self.extent = None;
         cx.notify();
     }
 
@@ -489,7 +615,7 @@ impl CodeEditor {
         if !self.marks.breakpoints.remove(&line) {
             self.marks.breakpoints.insert(line);
         }
-        log::info!("code editor: breakpoints {:?}", self.marks.breakpoints);
+        crate::info!("code editor: {} breakpoints", self.marks.breakpoints.len());
         cx.notify();
     }
 
@@ -530,6 +656,8 @@ impl CodeEditor {
         self.marked = None;
         self.composing = None;
         anchors::clear(&mut self.marks);
+        self.extent = None;
+        self.reveal_x = true;
         cx.emit(EditorEvent::Changed);
         self.restart_blink(cx);
     }
@@ -541,7 +669,9 @@ impl CodeEditor {
                 self.history.record(before, typing);
                 self.cap_history();
             }
-            self.marks.ghost = None;
+            if self.marks.ghost.take().is_some() {
+                self.extent = None;
+            }
             self.folded.retain(|line| *line < self.buffer.lines());
             cx.emit(EditorEvent::Changed);
         }
@@ -550,11 +680,11 @@ impl CodeEditor {
 
     /// Shows the cursors now and restarts their blink; still under reduced motion.
     pub(crate) fn restart_blink(&mut self, cx: &mut Context<Self>) {
-        self.caret_on = true;
+        self.caret_on = self.options.show_caret;
         self.blink_epoch += 1;
         let epoch = self.blink_epoch;
         let still = cx.theme().reduced_motion;
-        self._blink = (!still && self.focused).then(|| {
+        self._blink = (self.options.show_caret && !still && self.focused).then(|| {
             cx.spawn(async move |editor, cx| {
                 loop {
                     cx.background_executor().timer(BLINK).await;
@@ -596,4 +726,23 @@ impl CodeEditor {
     pub fn can_undo(&self) -> bool {
         self.history.can_undo()
     }
+
+    /// Whether an undone edit is left to redo.
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+}
+
+/// A size or multiplier a host gave, if it is above zero and its square finite; otherwise an error names it.
+pub(crate) fn positive(value: f32, what: &'static str) -> Option<f32> {
+    // A finite square keeps any size times any leading finite.
+    if value > 0.0 && (value * value).is_finite() {
+        return Some(value);
+    }
+    crate::error!(
+        "code editor: {} {} is not above zero or is too large; the default stays",
+        what,
+        value
+    );
+    None
 }

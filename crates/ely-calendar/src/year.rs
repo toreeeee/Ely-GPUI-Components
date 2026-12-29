@@ -209,9 +209,7 @@ impl RenderOnce for YearView {
         if self.today.is_none() {
             fresh((self.id.clone(), "clock"), window, cx);
         }
-        let zone = self
-            .zone
-            .unwrap_or_else(|| format::system_zone("year view"));
+        let zone = self.zone.unwrap_or_else(format::system_zone);
         let today = self.today.unwrap_or_else(|| {
             ely_core::typography::format::now()
                 .to_zoned(zone.clone())
@@ -244,7 +242,7 @@ impl RenderOnce for YearView {
                 if year.read(cx).value == day.year() {
                     return;
                 }
-                log::info!("year view {id:?}: {}", day.year());
+                crate::info!("year view {:?}: {}", id, day.year());
                 year.update(cx, |year, cx| {
                     year.value = day.year();
                     cx.notify();
@@ -257,7 +255,7 @@ impl RenderOnce for YearView {
         let open: OnDay = {
             let (id, on_day) = (self.id.clone(), self.on_day.clone());
             Rc::new(move |day, window, cx| {
-                log::info!("year view {id:?}: open {day}");
+                crate::info!("year view {:?}: open {}", id, day);
                 if let Some(on_day) = &on_day {
                     on_day(day, window, cx);
                 }

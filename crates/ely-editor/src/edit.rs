@@ -31,7 +31,7 @@ impl CodeEditor {
         cx: &mut Context<Self>,
     ) {
         if !self.editable() {
-            log::debug!("code editor: read only, edit dropped");
+            crate::debug!("code editor: read only, edit dropped");
             return;
         }
         if edits.is_empty() {
@@ -203,7 +203,7 @@ impl CodeEditor {
             return;
         }
         if let Some(ghost) = self.marks.ghost.take() {
-            log::info!("code editor: ghost text taken");
+            crate::info!("code editor: ghost text taken");
             self.set_selections(vec![Selection::caret(ghost.offset)], cx);
             return self.insert(&ghost.text, false, cx);
         }
@@ -217,7 +217,8 @@ impl CodeEditor {
                 .selections
                 .iter()
                 .map(|selection| {
-                    let column = self.buffer.point(selection.range().start).1;
+                    let (line, column) = self.buffer.point(selection.range().start);
+                    let column = visual_column(self.buffer.line(line), column, tab);
                     (selection.range(), " ".repeat(tab - column % tab))
                 })
                 .collect();
@@ -248,7 +249,7 @@ impl CodeEditor {
             .into_iter()
             .filter_map(|line| {
                 let start = self.buffer.line_range(line).start;
-                let cut = self.buffer.indent(line).min(tab);
+                let cut = outdent_bytes(self.buffer.line(line), tab);
                 (cut > 0).then(|| (start..start + cut, String::new()))
             })
             .collect();
@@ -445,8 +446,9 @@ impl CodeEditor {
             .filter(|range| {
                 let whole = self.whole(range);
                 if !whole {
-                    log::error!(
-                        "code editor: no selection {range:?} in {} bytes",
+                    crate::error!(
+                        "code editor: no selection {:?} in {} bytes",
+                        range,
                         self.buffer.len()
                     );
                 }
@@ -472,6 +474,7 @@ impl CodeEditor {
             false => self.glyph_row(self.buffer.previous(range.end), cx),
         };
         self.scroll.scroll_to_item(row, ScrollStrategy::Center);
+        self.reveal_x = true;
     }
 
     /// Replaces ranges of the text at once, as one undo step; read-only text refuses.
@@ -486,9 +489,9 @@ impl CodeEditor {
         let apart = starts.windows(2).all(|pair| pair[0].end <= pair[1].start);
         let forward = edits.iter().all(|(range, _)| range.start <= range.end);
         if !apart || !forward || !edits.iter().all(|(range, _)| self.whole(range)) {
-            log::error!(
-                "code editor: edits {:?} do not fit {} bytes; none made",
-                starts,
+            crate::error!(
+                "code editor: {} edits overlap or do not fit {} bytes; none made",
+                starts.len(),
                 self.buffer.len()
             );
             return;
@@ -501,4 +504,35 @@ impl CodeEditor {
         let text = self.buffer.text();
         text.is_char_boundary(range.start) && text.is_char_boundary(range.end)
     }
+}
+
+/// The visual column of `column` characters on `line`, with tab stops.
+fn visual_column(line: &str, column: usize, tab: usize) -> usize {
+    line.chars().take(column).fold(0, |column, ch| {
+        if ch == '\t' {
+            column + tab - column % tab
+        } else {
+            column + 1
+        }
+    })
+}
+
+/// How many bytes one outdent removes from `line`: up to one tab stop of leading whitespace.
+fn outdent_bytes(line: &str, tab: usize) -> usize {
+    let mut column = 0;
+    let mut bytes = 0;
+    for ch in line.chars() {
+        match ch {
+            ' ' if column < tab => {
+                column += 1;
+                bytes += 1;
+            }
+            '\t' if column < tab => {
+                column += tab - column % tab;
+                bytes += 1;
+            }
+            _ => break,
+        }
+    }
+    bytes
 }

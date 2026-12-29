@@ -27,6 +27,23 @@ pub(crate) fn matching(choices: &[Choice], query: &str) -> Vec<Choice> {
         .collect()
 }
 
+/// The enabled row `query` names: its label or value, then a part of its note, then the first.
+fn best(rows: &[Choice], query: &str) -> Option<usize> {
+    let query = query.to_lowercase();
+    let is = |name: &str| name.to_lowercase() == query;
+    let rank = |row: &Choice| {
+        if is(&row.label) || is(&row.value) {
+            0
+        } else if row.note.iter().any(|note| note.split(" · ").any(is)) {
+            1
+        } else {
+            2
+        }
+    };
+    let rows = rows.iter().enumerate().filter(|(_, row)| !row.disabled);
+    rows.min_by_key(|(_, row)| rank(row)).map(|(at, _)| at)
+}
+
 /// The value a step lands on from `text`, up for 1 and down for -1.
 type Stepping = Rc<dyn Fn(&str, i8) -> Option<SharedString>>;
 
@@ -42,8 +59,12 @@ struct Typing {
     dismissed: bool,
     last: String,
     shown: Option<Option<SharedString>>,
+    /// What the chosen row put in the field, until someone types.
+    given: Option<SharedString>,
     /// Focused and not dismissed: the list would show any rows.
     asked: bool,
+    /// The row the arrow keys moved to, and its place, until the text changes or the list shuts.
+    moved: Option<(usize, Choice)>,
     _blur: Subscription,
 }
 
@@ -162,11 +183,12 @@ impl RenderOnce for Combobox {
                         return;
                     }
                     typing.dismissed = false;
-                    if let Some(label) = typing.restore.clone()
-                        && input.read(cx).text() != label.as_ref()
-                    {
-                        log::info!("combobox: kept {label:?}");
-                        input.update(cx, |input, cx| input.set_text(label, cx));
+                    if let Some(label) = typing.restore.clone() {
+                        typing.given = Some(label.clone());
+                        if input.read(cx).text() != label.as_ref() {
+                            crate::info!("combobox: kept its choice");
+                            input.update(cx, |input, cx| input.set_text(label, cx));
+                        }
                     }
                 });
                 Typing {
@@ -174,7 +196,9 @@ impl RenderOnce for Combobox {
                     dismissed: false,
                     last: String::new(),
                     shown: None,
+                    given: None,
                     asked: false,
+                    moved: None,
                     _blur: blur,
                 }
             },
@@ -187,21 +211,29 @@ impl RenderOnce for Combobox {
             .and_then(|value| self.choices.iter().find(|choice| choice.value == *value))
             .map(|choice| choice.label.clone());
         let focused = self.state.read(cx).focus().is_focused(window);
-        if typing.read(cx).shown.as_ref() != Some(&self.selected) {
-            typing.update(cx, |typing, _| typing.shown = Some(self.selected.clone()));
-            let wanted = match (&label, self.free) {
-                (Some(label), _) => Some(label.clone()),
-                (None, false) => Some(SharedString::default()),
-                (None, true) => None,
-            };
-            if let Some(label) = wanted
-                && !focused
-                && self.state.read(cx).text() != label.as_ref()
-            {
-                log::info!("combobox {:?}: shows {label:?}", self.id);
+        let wanted = match (&label, self.free) {
+            (Some(label), _) => Some(label.clone()),
+            (None, false) => Some(SharedString::default()),
+            (None, true) => None,
+        };
+        let anew = typing.read(cx).shown.as_ref() != Some(&self.selected);
+        let holds = |label: &SharedString| self.state.read(cx).text() == label.as_ref();
+        let mut given = typing.read(cx).given.clone().filter(holds);
+        // Focused, the text and its selection stay.
+        if !focused && (anew || given.is_some()) && given != wanted {
+            let fill = wanted.clone().filter(|label| !holds(label));
+            given = wanted;
+            if let Some(label) = fill {
+                crate::info!("combobox {:?}: shows its choice", self.id);
                 self.state.update(cx, |input, cx| input.set_text(label, cx));
             }
+        } else if anew {
+            given = wanted.filter(holds);
         }
+        typing.update(cx, |typing, _| {
+            typing.shown = Some(self.selected.clone());
+            typing.given = given.clone();
+        });
         let text = self.state.read(cx).text().to_string();
         let restore = (!self.free).then(|| label.clone().unwrap_or_default());
         typing.update(cx, |typing, _| {
@@ -209,9 +241,15 @@ impl RenderOnce for Combobox {
             if typing.last != text {
                 typing.last = text.clone();
                 typing.dismissed = false;
+                typing.moved = None;
             }
         });
-        let query = if label.as_ref().is_some_and(|label| label.as_ref() == text) {
+        // Its old label is no search either.
+        let query = if [&label, &given]
+            .into_iter()
+            .flatten()
+            .any(|label| label.as_ref() == text)
+        {
             ""
         } else {
             text.as_str()
@@ -226,42 +264,68 @@ impl RenderOnce for Combobox {
             }
         }
         let open = asked && !rows.is_empty();
-        if open != picker.read(cx).open {
-            let chosen = self.selected.as_ref().and_then(|value| {
-                rows.iter()
-                    .position(|row| !row.disabled && row.value == *value)
-            });
+        let query = query.trim();
+        let shown = picker.read(cx).open;
+        let is = |row: &Choice, value: &SharedString| !row.disabled && row.value == *value;
+        let at = |value: &SharedString| rows.iter().position(|row| is(row, value));
+        // Moved to, a row stays the one as others come: itself, else one of its value.
+        let moved = typing.read(cx).moved.as_ref().filter(|_| open);
+        let moved = moved.and_then(|(ix, to)| {
+            let same = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| is(row, &to.value));
+            same.min_by_key(|(at, row)| (row.label != to.label, at != ix))
+                .map(|(at, _)| at)
+        });
+        typing.update(cx, |typing, _| {
+            typing.moved = moved.map(|at| (at, rows[at].clone()));
+        });
+        let highlighted = moved
+            .or_else(|| match query.is_empty() {
+                true => self.selected.as_ref().and_then(at),
+                false => best(&rows, query),
+            })
+            .unwrap_or_else(|| step(&rows, rows.len().saturating_sub(1), 1));
+        if open != shown || picker.read(cx).highlighted != highlighted {
             picker.update(cx, |picker, _| {
                 picker.open = open;
-                if let Some(at) = chosen.filter(|_| open) {
-                    picker.highlighted = at;
-                }
+                picker.highlighted = highlighted;
             });
         }
-        let kept = picker.read(cx).highlighted;
-        let highlighted = if rows.get(kept).is_some_and(|row| !row.disabled) {
-            kept
-        } else {
-            step(&rows, rows.len().saturating_sub(1), 1)
+        let go = {
+            let (picker, rows, typing) = (picker.clone(), rows.clone(), typing.clone());
+            Rc::new(move |by: isize, cx: &mut App| {
+                let at = step(&rows, highlighted, by);
+                if at != highlighted {
+                    typing.update(cx, |typing, _| typing.moved = Some((at, rows[at].clone())));
+                }
+                Picker::show(&picker, true, at, cx);
+            })
         };
         let (anchor, scroll) = (picker.read(cx).anchor, picker.read(cx).scroll.clone());
         let reveal = Picker::reveal(&picker, open, highlighted, cx);
         let stepping = self.steps.map(|next| {
-            let (id, state, typing, on_change) = (
+            let (id, state, typing, selected, on_change) = (
                 self.id.clone(),
                 self.state.clone(),
                 typing.clone(),
+                self.selected.clone(),
                 self.on_change.clone(),
             );
             Rc::new(move |by: i8, window: &mut Window, cx: &mut App| {
                 let Some(value) = next(state.read(cx).text(), by) else {
-                    log::info!("combobox {id:?}: no value to step from");
+                    crate::info!("combobox {:?}: no value to step from", id);
                     return;
                 };
-                log::info!("combobox {id:?}: stepped to {value}");
+                crate::info!("combobox {:?}: stepped by {}", id, by);
                 state.update(cx, |input, cx| input.set_text(value.clone(), cx));
                 typing.update(cx, |typing, cx| {
+                    if selected.as_ref() != Some(&value) {
+                        typing.given = None;
+                    }
                     typing.last = value.to_string();
+                    typing.moved = None;
                     typing.dismissed = true;
                     cx.notify();
                 });
@@ -271,11 +335,12 @@ impl RenderOnce for Combobox {
             }) as Step
         });
         let pick: Pick = {
-            let (id, rows, state, typing, on_change) = (
+            let (id, rows, state, typing, selected, on_change) = (
                 self.id.clone(),
                 rows.clone(),
                 self.state.clone(),
                 typing.clone(),
+                self.selected.clone(),
                 self.on_change,
             );
             Rc::new(move |ix, window, cx| {
@@ -283,10 +348,14 @@ impl RenderOnce for Combobox {
                 if choice.disabled {
                     return;
                 }
-                log::info!("combobox {id:?}: {}", choice.value);
+                crate::info!("combobox {:?}: picked row {} of {}", id, ix, rows.len());
                 state.update(cx, |input, cx| input.set_text(choice.label.clone(), cx));
                 typing.update(cx, |typing, cx| {
+                    // Another row's text is the user's until the owner takes it.
+                    let again = selected.as_ref() == Some(&choice.value);
+                    typing.given = again.then(|| choice.label.clone());
                     typing.last = choice.label.to_string();
+                    typing.moved = None;
                     typing.dismissed = true;
                     cx.notify();
                 });
@@ -298,13 +367,8 @@ impl RenderOnce for Combobox {
         let chosen: Vec<SharedString> = self.selected.iter().cloned().collect();
         let subtle = cx.theme().colors.fg_subtle;
         let (up, down, enter, escape) = (
-            (picker.clone(), rows.clone(), stepping.clone()),
-            (
-                picker.clone(),
-                rows.clone(),
-                typing.clone(),
-                stepping.clone(),
-            ),
+            (go.clone(), stepping.clone()),
+            (go, typing.clone(), stepping.clone()),
             pick.clone(),
             typing.clone(),
         );
@@ -321,18 +385,17 @@ impl RenderOnce for Combobox {
             .capture_action(move |_: &Up, window, cx| {
                 if open {
                     cx.stop_propagation();
-                    let at = step(&up.1, highlighted, -1);
-                    Picker::show(&up.0, true, at, cx);
-                } else if let Some(stepping) = &up.2 {
+                    up.0(-1, cx);
+                } else if let Some(stepping) = &up.1 {
                     cx.stop_propagation();
                     stepping(1, window, cx);
                 }
             })
             .capture_action(move |_: &Down, window, cx| {
-                let (picker, rows, typing, stepping) = &down;
+                let (go, typing, stepping) = &down;
                 if open {
                     cx.stop_propagation();
-                    Picker::show(picker, true, step(rows, highlighted, 1), cx);
+                    go(1, cx);
                 } else if let Some(stepping) = stepping {
                     cx.stop_propagation();
                     stepping(-1, window, cx);
@@ -413,7 +476,29 @@ fn stepper(id: &ElementId, stepping: &Step, cx: &App) -> gpui::AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, matching};
+    use super::{Choice, best, matching};
+
+    #[test]
+    fn the_best_row_is_the_one_named_then_the_one_noted() {
+        let rows = [
+            Choice::new("ExtB", "宋體-ExtB"),
+            Choice::new("off", "宋体").disabled(),
+            Choice::new("NSimSun", "新宋体").note("NSimSun"),
+            Choice::new("SimSun", "宋体").note("SimSun · 宋體"),
+        ];
+        for (query, wanted) in [
+            ("宋體", "SimSun"),
+            ("宋体", "SimSun"),
+            ("simsun", "SimSun"),
+            ("sun", "NSimSun"),
+            ("宋", "ExtB"),
+        ] {
+            let rows = matching(&rows, query);
+            let at = best(&rows, query).expect("a row matches");
+            assert_eq!(rows[at].value, wanted, "{query}");
+        }
+        assert_eq!(best(&rows[1..2], "宋体"), None);
+    }
 
     #[test]
     fn matching_ignores_case_and_keeps_order() {

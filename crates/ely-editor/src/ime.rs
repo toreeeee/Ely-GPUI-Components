@@ -102,7 +102,7 @@ impl CodeEditor {
         let (start, end) = piece;
         let last = end.map_or(usize::MAX, |end| end - 1);
         let column = measured
-            .column(x - self.metrics.left + measured.x(start))
+            .column(x - self.text_left() + measured.x(start))
             .max(start)
             .min(last);
         let text = self.row_text(line);
@@ -113,14 +113,21 @@ impl CodeEditor {
     }
 
     /// A line as drawn and laid out.
-    fn measured(&self, line: usize, window: &Window, cx: &Context<Self>) -> (Shown, Measured) {
+    pub(crate) fn measured(
+        &self,
+        line: usize,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> (Shown, Measured) {
         let text = self.row_text(line);
-        let shown = Shown::new(text, self.notes(line, cx), self.styles(line, cx));
-        let family = cx.theme().mono_family.clone();
+        let shown = Shown::new(text, self.notes(line, cx), self.styles(line, cx))
+            .with_tabs(self.options.tab);
+        let font = self.code_font(cx);
         let measured = Measured::new(
             &shown,
-            family,
+            font.family,
             self.metrics.size,
+            font.weight,
             self.metrics.advance,
             window,
         );
@@ -243,20 +250,20 @@ impl EntityInputHandler for CodeEditor {
         let text = self.row_text(line);
         let (shown, measured) = self.measured(line, window, cx);
         let at = self.buffer.point(range.start).1.min(text.len());
-        // A caret sits before a note set in at it; a character draws after it.
-        let column = match range.is_empty() {
-            true => shown.column(text, at),
-            false => shown.glyph(text, at),
+        // A caret sits before a note set in at it; a character draws after it and ends where the next caret sits.
+        let (column, next) = match range.is_empty() {
+            true => (shown.column(text, at), shown.column(text, at + 1)),
+            false => (shown.glyph(text, at), shown.column(text, at + 1)),
         };
         let row = row_in(&self.frame.rows, line, column)?;
         let (_, start, _) = self.piece(row)?;
         let metrics = self.metrics;
         let scrolled = -self.scroll.0.borrow().base_handle.offset().y;
         let origin = point(
-            metrics.left + measured.x(column) - measured.x(start),
+            self.text_left() + measured.x(column) - measured.x(start),
             metrics.top + metrics.line * row as f32 - scrolled,
         );
-        let wide = measured.x(column + 1) - measured.x(column);
+        let wide = measured.x(next) - measured.x(column);
         Some(Bounds::new(origin, gpui::size(wide, metrics.line)))
     }
 

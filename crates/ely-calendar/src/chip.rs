@@ -76,9 +76,7 @@ impl EventChip {
 
 impl RenderOnce for EventChip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self
-            .zone
-            .unwrap_or_else(|| format::system_zone("event chip"));
+        let zone = self.zone.unwrap_or_else(format::system_zone);
         let focus = tab_stop(
             (self.id.clone(), "focus").into(),
             self.on_click.is_some(),
@@ -122,14 +120,14 @@ impl RenderOnce for EventChip {
                 None => chip.bg(tint.alpha(0.18)).font_weight(FontWeight::MEDIUM),
             })
             .when_some(self.on_click, |chip, on_click| {
-                let key = self.event.key.clone();
+                let event = self.id.clone();
                 chip.cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
                         cx.stop_propagation();
                     })
                     .on_click(move |_, window, cx| {
-                        log::info!("event chip: {key}");
+                        crate::info!("event chip {}: pressed", event);
                         on_click(window, cx)
                     })
             })

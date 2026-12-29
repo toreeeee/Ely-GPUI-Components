@@ -1,3 +1,4 @@
+mod bounds;
 mod copy;
 mod effects;
 mod emoji;
@@ -15,6 +16,8 @@ mod select;
 pub mod selection;
 mod text;
 
+pub(crate) use bounds::{line_end, line_start, word_at};
+
 pub use copy::CopyableText;
 pub use effects::{GradientText, ShimmerText, Typewriter};
 pub use emoji::Emoji;
@@ -24,6 +27,7 @@ pub use formatted::{
     CurrencyText, DateTimeText, DurationText, FileSizeText, NumberText, PercentText, PluralText,
     RelativeTime, fresh, relative_text,
 };
+pub(crate) use inline::chords;
 pub use inline::{Blockquote, Code, Highlight, Kbd, KbdCombo};
 pub use link::{ExternalLink, Link};
 pub use rolling::AnimatedNumber;

@@ -207,10 +207,7 @@ fn names(days: &[Date], today: Date, zones: &[String], window: &Window, cx: &App
 
 impl<const DAYS: usize> RenderOnce for CalendarDays<DAYS> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let zone = self
-            .zone
-            .clone()
-            .unwrap_or_else(|| format::system_zone("calendar days"));
+        let zone = self.zone.clone().unwrap_or_else(format::system_zone);
         let now = self.now.unwrap_or_else(ely_core::typography::format::now);
         let today = now.to_zoned(zone.clone()).date();
         let first = use_seeded(
@@ -237,7 +234,7 @@ impl<const DAYS: usize> RenderOnce for CalendarDays<DAYS> {
                         None => return,
                     },
                 };
-                log::info!("calendar days {id:?}: from {next}");
+                crate::info!("calendar days {:?}: from {}", id, next);
                 first.update(cx, |first, cx| {
                     first.value = next;
                     cx.notify();

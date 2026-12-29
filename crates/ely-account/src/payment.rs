@@ -217,7 +217,7 @@ impl RenderOnce for PaymentMethodForm {
         let (mask, length, code_length) = brand.shape();
         let complete = typed.len() == length;
         let checks = complete && luhn(&typed);
-        let now = ely_core::typography::format::now().to_zoned(system_zone("payment method form"));
+        let now = ely_core::typography::format::now().to_zoned(system_zone());
         let today = (now.year() as i32, now.month());
         let expires = expiry(until.read(cx).text(), today);
         let cvc = digits(code.read(cx).text());
@@ -236,7 +236,7 @@ impl RenderOnce for PaymentMethodForm {
         let ready = card.is_some() && !self.busy;
         let submit: Run = Rc::new(move |window, cx| {
             let card = card.as_ref().expect("Save rests until the card reads");
-            log::info!("payment method form: save {}", card.brand.name());
+            crate::info!("payment method form: save");
             on_submit(card, window, cx);
         });
         let enter = submit.clone();

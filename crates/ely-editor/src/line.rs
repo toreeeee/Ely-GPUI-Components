@@ -13,10 +13,7 @@ use super::{
     measure::Measured,
     state::{CodeEditor, CursorShape},
 };
-use crate::{
-    charts::tint,
-    theme::{ActiveTheme, Radius},
-};
+use crate::{charts::tint, fold::fold_marker, theme::ActiveTheme};
 
 impl CodeEditor {
     /// A line's own styles: syntax colors, rainbow brackets, problems, washes, matches and the matched pair.
@@ -113,11 +110,24 @@ impl CodeEditor {
         stack(spans)
     }
 
+    /// The drawn column a line's leading whitespace ends at, with tab stops.
+    pub(super) fn indent_column(&self, line: usize) -> usize {
+        let mut column = 0;
+        for ch in self.buffer.line(line).chars() {
+            match ch {
+                ' ' => column += 1,
+                '\t' => column += self.options.tab - column % self.options.tab,
+                _ => break,
+            }
+        }
+        column
+    }
+
     /// The columns guides stand at on a line: every tab stop inside its indent, or the next line's when it is blank.
     fn guides(&self, line: usize) -> Vec<usize> {
         let indent = (line..self.buffer.lines())
             .find(|at| !self.buffer.line(*at).trim().is_empty())
-            .map_or(0, |at| self.buffer.indent(at));
+            .map_or(0, |at| self.indent_column(at));
         (0..indent).step_by(self.options.tab).collect()
     }
 
@@ -139,7 +149,13 @@ impl CodeEditor {
             match ch {
                 ' ' | '\t' => {
                     hide.push((start..out.len(), hidden));
-                    out.push(if ch == ' ' { '·' } else { '→' });
+                    if ch == ' ' {
+                        out.push('·');
+                    } else {
+                        let width = self.options.tab - out.chars().count() % self.options.tab;
+                        out.push('→');
+                        out.extend(std::iter::repeat_n(' ', width - 1));
+                    }
                 }
                 _ => {
                     out.push(ch);
@@ -166,22 +182,30 @@ impl CodeEditor {
         let (advance, height) = (self.frame.advance, self.frame.line);
         let text = self.row_text(line);
         let range = self.row_range(line);
-        let shown = Shown::new(text, self.notes(line, cx), self.styles(line, cx));
-        let measured = Measured::new(
-            &shown,
-            theme.mono_family.clone(),
-            self.metrics.size,
-            advance,
-            window,
-        );
+        let shown = Shown::new(text, self.notes(line, cx), self.styles(line, cx))
+            .with_tabs(self.options.tab);
+        let family = self
+            .options
+            .font_family
+            .clone()
+            .unwrap_or_else(|| theme.mono_family.clone());
+        let weight = self.options.font_weight.unwrap_or(gpui::FontWeight::NORMAL);
+        let measured = Measured::new(&shown, family, self.metrics.size, weight, advance, window);
+        self.check_line(line, measured.width(), cx);
+        let theme = cx.theme();
         let count = shown.text.chars().count();
         let piece = piece.0..piece.1.unwrap_or(count);
         let (first, last) = (piece.start == 0, piece.end == count);
+        let scrolled = match self.frame.wrap {
+            true => Pixels::ZERO,
+            false => self.scroll_handle().offset().x,
+        };
+        let inset = self.gutter_inset();
         let shift = measured.x(piece.start);
         // Text where the line's one layout puts it, from the piece's start; rulers and guides on grid.
-        let x = |column: usize| advance + measured.x(column) - shift;
+        let x = |column: usize| inset + scrolled + measured.x(column) - shift;
         // A piece shows its stretch of the whole line; a first or last piece keeps the open edge.
-        let from = if first { Pixels::ZERO } else { advance };
+        let from = if first { Pixels::ZERO } else { inset };
         let clip = || {
             let clip = div()
                 .absolute()
@@ -198,12 +222,12 @@ impl CodeEditor {
             div()
                 .absolute()
                 .top_0()
-                .left(advance - shift - from)
+                .left(inset + scrolled - shift - from)
                 .h(height)
                 .line_height(height)
                 .whitespace_nowrap()
         };
-        let grid = |column: usize| advance * (column + 1) as f32;
+        let grid = |column: usize| advance * column as f32 + inset + scrolled;
         let focused = self.focus.is_focused(window);
         let primary = self.primary();
         let current = primary.is_empty() && self.buffer.line_of(primary.head) == line;
@@ -250,7 +274,7 @@ impl CodeEditor {
                 let at = self.buffer.line_of(primary.head);
                 *header < at && at <= *end
             })
-            .map(|(header, _)| self.buffer.indent(*header))
+            .map(|(header, _)| self.indent_column(*header))
             .next_back();
         let guides = if self.options.guides && first {
             self.guides(line)
@@ -286,11 +310,14 @@ impl CodeEditor {
             .selections
             .iter()
             .filter(|selection| self.buffer.line_of(selection.head) == line)
-            .filter(|_| focused && self.caret_on)
-            .map(|selection| column_of(selection.head))
-            .filter(|column| piece.contains(column) || (last && *column == piece.end))
-            .map(|column| {
-                let (left, wide) = (x(column), x(column + 1) - x(column));
+            .filter(|_| self.options.show_caret && focused && self.caret_on)
+            .map(|selection| {
+                let at = self.buffer.point(selection.head).1.min(text.len());
+                (shown.column(text, at), shown.column(text, at + 1))
+            })
+            .filter(|(column, _)| piece.contains(column) || (last && *column == piece.end))
+            .map(|(column, next)| {
+                let (left, wide) = (x(column), x(next) - x(column));
                 let caret = theme.caret_width().to_pixels(window.rem_size());
                 let mark = div().absolute().left(left);
                 match self.options.cursor {
@@ -324,15 +351,7 @@ impl CodeEditor {
                 .h(height)
                 .flex()
                 .items_center()
-                .child(
-                    div()
-                        .px_1()
-                        .rounded(theme.radius(Radius::Sm))
-                        .bg(colors.hover)
-                        .text_color(colors.fg_muted)
-                        .line_height(height * 0.8)
-                        .child("⋯"),
-                )
+                .child(fold_marker(theme).line_height(height * 0.8))
                 .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     window.prevent_default();
@@ -351,6 +370,7 @@ impl CodeEditor {
             .id(("code", row))
             .relative()
             .flex_1()
+            .min_w_0()
             .h_full()
             .overflow_hidden()
             .when(current && focused, |code| code.bg(colors.hover))
@@ -407,7 +427,7 @@ impl CodeEditor {
                 }),
             );
         let cell = if first { Cell::Line(line) } else { Cell::Blank };
-        base.child(self.gutter(cell, row, cx))
+        base.child(self.gutter(cell, row, window, cx))
             .child(code)
             .into_any_element()
     }

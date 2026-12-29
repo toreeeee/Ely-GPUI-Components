@@ -194,9 +194,7 @@ impl MailItem {
         let theme = cx.theme();
         let colors = &theme.colors;
         let mail = self.mail;
-        let zone = self
-            .zone
-            .unwrap_or_else(|| format::system_zone("mail item"));
+        let zone = self.zone.unwrap_or_else(format::system_zone);
         let date = mail
             .at
             .map(|at| say(when(at, ely_core::typography::format::now(), &zone), cx));
@@ -220,8 +218,7 @@ impl MailItem {
         let mark = |icon| Icon::new(icon).size(IconSize::Sm).color(tint);
         let star: Option<AnyElement> = match self.on_star {
             Some(set) => {
-                let key = mail.key.clone();
-                let named = key.clone();
+                let (row, named) = (self.id.clone(), mail.key.clone());
                 let tip = i18n::text(cx, if starred { "mail.unstar" } else { "mail.star" }, &[]);
                 Some(
                     div()
@@ -252,7 +249,7 @@ impl MailItem {
                             }
                         })
                         .on_click(move |_, window, cx| {
-                            log::info!("mail {key}: star {}", !starred);
+                            crate::info!("mail {}: star {}", row, !starred);
                             set(!starred, window, cx)
                         })
                         .child(mark(IconName::Star))

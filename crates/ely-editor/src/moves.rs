@@ -107,7 +107,9 @@ impl CodeEditor {
     /// Escape: one cursor again, where the primary one was, and no ghost text.
     pub(crate) fn single_cursor(&mut self, cx: &mut Context<Self>) {
         let primary = self.primary();
-        self.marks.ghost = None;
+        if self.marks.ghost.take().is_some() {
+            self.extent = None;
+        }
         self.set_selections(vec![Selection::caret(primary.head)], cx);
     }
 
@@ -135,7 +137,7 @@ impl CodeEditor {
             self.selections = merged(kept);
             self.folded.insert(line);
         }
-        log::info!("code editor: folded {:?}", self.folded);
+        crate::info!("code editor: {} folds", self.folded.len());
         cx.notify();
     }
 
@@ -182,7 +184,7 @@ impl CodeEditor {
     fn shown_column(&self, offset: usize, glyph: bool, cx: &App) -> usize {
         let line = self.buffer.line_of(offset);
         let text = self.row_text(line);
-        let shown = Shown::new(text, self.notes(line, cx), Vec::new());
+        let shown = Shown::new(text, self.notes(line, cx), Vec::new()).with_tabs(self.options.tab);
         let column = self.buffer.point(offset).1.min(text.len());
         match glyph {
             true => shown.glyph(text, column),
@@ -194,7 +196,7 @@ impl CodeEditor {
     fn row_offset(&self, ix: usize, column: usize, cx: &App) -> Option<usize> {
         let (line, start, end) = self.piece(ix)?;
         let text = self.row_text(line);
-        let shown = Shown::new(text, self.notes(line, cx), Vec::new());
+        let shown = Shown::new(text, self.notes(line, cx), Vec::new()).with_tabs(self.options.tab);
         let last = end.map_or(shown.text.chars().count(), |end| end - 1);
         let column = shown.caret(text, (start, last), column.max(start).min(last))?;
         Some(self.buffer.offset(line, column))
@@ -293,6 +295,7 @@ impl CodeEditor {
             ScrollStrategy::Top
         };
         self.scroll.scroll_to_item(self.primary_row(cx), strategy);
+        self.reveal_x = true;
         cx.notify();
     }
 

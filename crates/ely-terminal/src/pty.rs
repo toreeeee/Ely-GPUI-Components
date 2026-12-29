@@ -16,7 +16,7 @@ pub(crate) struct Listener(UnboundedSender<Event>);
 impl EventListener for Listener {
     fn send_event(&self, event: Event) {
         if self.0.unbounded_send(event).is_err() {
-            log::debug!("terminal: an event after its view closed");
+            crate::debug!("terminal: an event after its view closed");
         }
     }
 }
@@ -39,8 +39,7 @@ pub(crate) struct Session {
     pub term: Arc<FairMutex<Term<Listener>>>,
     pub pty: Option<Notifier>,
     pub events: UnboundedReceiver<Event>,
-    /// The program's process id, for tests.
-    #[cfg(all(test, target_os = "linux"))]
+    /// The program's process id, when one runs.
     pub child: Option<u32>,
 }
 
@@ -61,7 +60,6 @@ pub(crate) fn detached(size: TermSize) -> Session {
         term: Arc::new(FairMutex::new(term)),
         pty: None,
         events,
-        #[cfg(all(test, target_os = "linux"))]
         child: None,
     }
 }
@@ -102,17 +100,27 @@ pub(crate) fn spawn(launch: &Launch, size: TermSize, cell: (u16, u16)) -> anyhow
         escape_args: true,
     };
     let pty = tty::new(&options, window_size(&size, cell), 0)?;
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(unix)]
     let child = Some(pty.child().id());
+    #[cfg(windows)]
+    let child = pty.child_watcher().pid().map(std::num::NonZeroU32::get);
+    #[cfg(not(any(unix, windows)))]
+    let child = None;
     let event_loop = EventLoop::new(term.clone(), listener, pty, true, false)?;
     let pty = Notifier(event_loop.channel());
     event_loop.spawn();
-    log::info!("terminal: started {:?}", launch.program);
+    crate::info!(
+        "terminal: started {}",
+        if launch.program.is_some() {
+            "the program given"
+        } else {
+            "the shell"
+        }
+    );
     Ok(Session {
         term,
         pty: Some(pty),
         events,
-        #[cfg(all(test, target_os = "linux"))]
         child,
     })
 }
@@ -122,7 +130,12 @@ pub(crate) fn window_size(size: &TermSize, cell: (u16, u16)) -> WindowSize {
         let most = (i16::MAX as u16).min(u16::MAX / side.max(1));
         let kept = u16::try_from(count).unwrap_or(u16::MAX).min(most);
         if usize::from(kept) < count {
-            log::error!("terminal: {count} cells of {side} px pass what a pty holds; {kept} kept");
+            crate::error!(
+                "terminal: {} cells of {} px pass what a pty holds; {} kept",
+                count,
+                side,
+                kept
+            );
         }
         kept
     };

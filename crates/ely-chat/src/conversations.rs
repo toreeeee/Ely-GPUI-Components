@@ -215,12 +215,12 @@ impl RenderOnce for ConversationItem {
             })
             .when(self.active, |row| row.bg(colors.active))
             .when_some(select, |row, select| {
-                let key = key.clone();
+                let (key, id) = (key.clone(), self.id.clone());
                 row.cursor_pointer()
                     .when(!self.active, |row| row.hover(|row| row.bg(colors.hover)))
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_click(move |_, window, cx| {
-                        log::info!("conversations: open {key}");
+                        crate::info!("conversations: open {}", id);
                         select(&key, window, cx)
                     })
             })
@@ -325,12 +325,7 @@ impl RenderOnce for ConversationList {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let colors = theme.colors.clone();
-        let groups = grouped(
-            &self.conversations,
-            &self.query,
-            self.today,
-            &system_zone("conversation list"),
-        );
+        let groups = grouped(&self.conversations, &self.query, self.today, &system_zone());
         let empty = groups.is_empty();
         div()
             .id(self.id.clone())

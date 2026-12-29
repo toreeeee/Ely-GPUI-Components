@@ -185,6 +185,17 @@ impl RenderOnce for KbdCombo {
     }
 }
 
+/// Chords at a row's end, after `lead`; they wrap, ended at the right.
+pub(crate) fn chords(lead: Option<AnyElement>, keys: &[SharedString]) -> gpui::Div {
+    div()
+        .flex()
+        .flex_wrap()
+        .justify_end()
+        .gap_2()
+        .children(lead)
+        .children(keys.iter().map(|keys| KbdCombo::new(keys).wrap()))
+}
+
 /// Quoted passage behind a rule.
 ///
 /// ```
@@ -265,11 +276,8 @@ impl Highlight {
                 .build()
             {
                 Ok(found) => found.find_iter(&text).map(|found| found.range()).collect(),
-                Err(error) => {
-                    log::error!(
-                        "highlight: no marks for a {}-byte query: {error}",
-                        query.len()
-                    );
+                Err(_) => {
+                    crate::error!("highlight: no marks for a {}-byte query", query.len());
                     Vec::new()
                 }
             }

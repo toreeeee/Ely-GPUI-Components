@@ -4,11 +4,13 @@
 use ely_core::{
     buttons, data_display, forms, i18n, lists, navigation, primitives, theme, typography,
 };
+pub(crate) use ely_core::{error, info, logged_enum};
 use ely_editor as editor;
 
 mod badges;
 mod blame;
 mod changes;
+mod code_fold;
 mod commits;
 mod diff;
 mod graph;
@@ -18,13 +20,17 @@ mod merging;
 mod refs;
 mod review;
 mod rows;
+mod split;
 mod tags;
 #[cfg(all(test, feature = "test-support"))]
 mod tests;
 mod viewer;
 
 pub use badges::{DiffStat, GitStatusBadge};
-pub use blame::{Blame, BlameView, GitBlameAnnotation};
+pub use blame::{
+    Blame, BlameAlignment, BlameAuthor, BlameColumn, BlameLayout, BlameTime, BlameView, BlameWidth,
+    GitBlameAnnotation,
+};
 pub use changes::{ChangeAction, ChangeSection, Changed, ChangesList, CommitInput};
 pub use commits::{Commit, CommitItem, CommitList};
 pub use diff::{DiffLine, LineKind, Stretch, diff, mark_words, pairs, stat};
@@ -38,7 +44,7 @@ pub use refs::{Branch, BranchList, BranchSelector};
 pub use review::{PullRequest, PullRequestCard, PullState, ReviewComment, ReviewNote};
 pub use rows::Place;
 pub use tags::{GitTag, Stash, StashAction, StashList, TagList};
-pub use viewer::{DiffLayout, DiffViewer};
+pub use viewer::{DiffHighlighter, DiffLayout, DiffSide, DiffViewer, FindSpan};
 
 /// Core's test setup with this chapter's keys.
 #[cfg(all(test, feature = "test-support"))]

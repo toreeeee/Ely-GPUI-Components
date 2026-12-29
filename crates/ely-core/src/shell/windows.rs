@@ -28,8 +28,8 @@ fn titlebar(title: SharedString, cx: &App) -> TitlebarOptions {
 /// use gpui::{App, TaskExt as _, px, size};
 ///
 /// fn about(cx: &mut App) {
-///     open_hosted("About", size(px(420.0), px(360.0)), AboutDialog::new("Ely", "0.1.1"), cx)
-///         .detach_and_log_err(cx);
+///     let about = AboutDialog::new("Ely", "0.1.1");
+///     open_hosted("About", size(px(420.0), px(360.0)), px(16.0), about, cx).detach_and_log_err(cx);
 /// }
 /// ```
 pub struct Hosted<T> {
@@ -71,14 +71,35 @@ impl<T: IntoElement + Clone + 'static> Render for Hosted<T> {
     }
 }
 
-/// Opens `content` alone in a fixed-size window, centered, once the task runs.
+/// `rem` if it is a usable rem size, else the theme's base rem, logging an error; with `size` scaled by it from the base rem.
+pub(super) fn at_rem(rem: Pixels, size: Size<Pixels>, cx: &App) -> (Pixels, Size<Pixels>) {
+    let base = cx.theme().base_rem();
+    let rem = if f32::from(rem).is_finite() && f32::from(rem) > 0.0 {
+        rem
+    } else {
+        crate::error!(
+            "hosted window: rem {:?} is not a positive size; the base rem stays",
+            rem
+        );
+        base
+    };
+    let scale = rem / base;
+    (rem, size.map(|side| side * scale))
+}
+
+/// Opens `content` alone in a fixed-size window at `rem`, centered, once the task runs.
+///
+/// The first frame already draws at `rem`. `size` is the window's size at the base rem; it grows or shrinks with `rem / base_rem`, held to the display.
+/// A `rem` that is not a positive size logs an error and the base rem stays.
 pub fn open_hosted<T: IntoElement + Clone + 'static>(
     title: impl Into<SharedString>,
     size: Size<Pixels>,
+    rem: Pixels,
     content: T,
     cx: &mut App,
 ) -> Task<anyhow::Result<WindowHandle<Hosted<T>>>> {
     let title = title.into();
+    let (rem, size) = at_rem(rem, size, cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
         titlebar: Some(titlebar(title.clone(), cx)),
@@ -86,14 +107,15 @@ pub fn open_hosted<T: IntoElement + Clone + 'static>(
         is_minimizable: false,
         ..Default::default()
     };
-    let opening = cx.open_window(options, |window, cx| {
+    let opening = cx.open_window(options, move |window, cx| {
+        window.set_rem_size(rem);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.new(|_| Hosted::new(content, focus))
     });
     cx.spawn(async move |_| {
         let handle = opening.await?;
-        log::info!("window: opened {title}");
+        crate::info!("window: opened");
         Ok(handle)
     })
 }
@@ -148,7 +170,7 @@ impl WindowManager {
                 }
             });
             let handle = opened?;
-            log::info!("window manager: opened {title}");
+            crate::info!("window manager: opened a window");
             Ok(handle)
         })
     }
@@ -167,7 +189,7 @@ impl WindowManager {
 
     /// Brings `handle`'s window to the front.
     pub fn focus(handle: AnyWindowHandle, cx: &mut App) -> anyhow::Result<()> {
-        log::info!("window manager: focus {:?}", handle.window_id());
+        crate::info!("window manager: focus {:?}", handle.window_id());
         handle.update(cx, |_, window, _| window.activate_window())
     }
 }
@@ -184,6 +206,13 @@ pub enum Corner {
     /// The bottom-right corner.
     BottomRight,
 }
+
+crate::logged_enum!(Corner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight
+});
 
 /// A small window above all others, around a host view.
 ///
@@ -244,7 +273,7 @@ impl MiniWindow {
         });
         cx.spawn(async move |_| {
             let handle = opening.await?;
-            log::info!("mini window: opened {title} at {corner:?}");
+            crate::info!("mini window: opened at {:?}", corner);
             Ok(handle)
         })
     }
@@ -299,10 +328,8 @@ impl Render for MiniWindow {
                                     window.remove_window();
                                     let returned =
                                         back.update(cx, |_, window, _| window.activate_window());
-                                    if let Err(error) = returned {
-                                        log::warn!(
-                                            "mini window: no window to return to: {error:#}"
-                                        );
+                                    if returned.is_err() {
+                                        crate::warn!("mini window: no window to return to");
                                     }
                                 }),
                         )
